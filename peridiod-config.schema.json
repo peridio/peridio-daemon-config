@@ -1,0 +1,554 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://peridio.com/schemas/peridiod-config.schema.json",
+  "title": "Peridiod Configuration",
+  "description": "Configuration schema for the Peridio Device Management Daemon",
+  "type": "object",
+  "properties": {
+    "cache_dir": {
+      "type": "string",
+      "description": "Directory path for caching downloaded binaries and metadata",
+      "default": "/var/lib/peridiod",
+      "examples": ["/var/lib/peridiod", "/tmp/peridiod-cache"]
+    },
+    "cache_log_enabled": {
+      "type": "boolean",
+      "description": "Enable logging to cache directory",
+      "default": true
+    },
+    "cache_log_level": {
+      "type": "string",
+      "enum": ["debug", "info", "warning", "error"],
+      "description": "Log level for cache logging",
+      "default": "debug"
+    },
+    "cache_log_max_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Maximum size of log file in bytes",
+      "default": 10485760,
+      "examples": [1048576, 10485760, 104857600]
+    },
+    "cache_log_max_files": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Maximum number of log files to retain (0 = no rotation)",
+      "default": 0
+    },
+    "cache_log_compress": {
+      "type": "boolean",
+      "description": "Compress rotated log files",
+      "default": true
+    },
+    "device_api": {
+      "type": "object",
+      "description": "Configuration for Peridio device API connection",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Device API host and port (e.g., 'device.cremini.peridio.com:443')",
+          "pattern": "^[a-zA-Z0-9.-]+:[0-9]+$",
+          "examples": ["device.cremini.peridio.com:443", "localhost:4000"]
+        },
+        "certificate_path": {
+          "type": "string",
+          "description": "Path to custom CA certificate file for API verification",
+          "examples": [
+            "/etc/ssl/certs/peridio-ca.pem",
+            "/opt/certs/custom-ca.pem"
+          ]
+        },
+        "verify": {
+          "description": "SSL/TLS verification mode",
+          "default": "verify_peer",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "deprecated": true,
+              "description": "Boolean form is deprecated, use string values"
+            },
+            {
+              "type": "string",
+              "enum": ["verify_peer", "verify_none"]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object",
+      "description": "Device identity and authentication configuration",
+      "properties": {
+        "key_pair_source": {
+          "type": "string",
+          "enum": ["env", "file", "pkcs11", "uboot-env"],
+          "description": "Source of the device's private key and certificate",
+          "default": "env"
+        },
+        "key_pair_config": {
+          "type": "object",
+          "description": "Configuration for key pair source",
+          "discriminator": {
+            "propertyName": "../key_pair_source"
+          },
+          "anyOf": [
+            {
+              "if": {
+                "properties": { "../key_pair_source": { "const": "env" } }
+              },
+              "then": {
+                "title": "Environment Variables",
+                "properties": {
+                  "private_key": {
+                    "type": "string",
+                    "description": "Environment variable name containing the private key",
+                    "examples": ["DEVICE_PRIVATE_KEY", "PERIDIO_PRIVATE_KEY"]
+                  },
+                  "certificate": {
+                    "type": "string",
+                    "description": "Environment variable name containing the certificate",
+                    "examples": ["DEVICE_CERTIFICATE", "PERIDIO_CERTIFICATE"]
+                  }
+                },
+                "required": ["private_key", "certificate"],
+                "additionalProperties": false
+              }
+            },
+            {
+              "if": {
+                "properties": { "../key_pair_source": { "const": "file" } }
+              },
+              "then": {
+                "title": "File Paths",
+                "properties": {
+                  "private_key_path": {
+                    "type": "string",
+                    "description": "File path to the private key",
+                    "examples": [
+                      "/etc/peridio/device-key.pem",
+                      "/opt/certs/device.key"
+                    ]
+                  },
+                  "certificate_path": {
+                    "type": "string",
+                    "description": "File path to the certificate",
+                    "examples": [
+                      "/etc/peridio/device-cert.pem",
+                      "/opt/certs/device.crt"
+                    ]
+                  }
+                },
+                "required": ["private_key_path", "certificate_path"],
+                "additionalProperties": false
+              }
+            },
+            {
+              "if": {
+                "properties": { "../key_pair_source": { "const": "pkcs11" } }
+              },
+              "then": {
+                "title": "PKCS11 Hardware Security Module",
+                "properties": {
+                  "key_id": {
+                    "type": "string",
+                    "description": "PKCS11 key identifier",
+                    "examples": [
+                      "pkcs11:object=device-key",
+                      "slot_1-object_device"
+                    ]
+                  },
+                  "pkcs11_path": {
+                    "type": "string",
+                    "description": "Path to PKCS11 library (auto-detected if not specified)",
+                    "examples": [
+                      "/usr/lib/engines-3/libpkcs11.so",
+                      "/usr/lib64/engines-3/libpkcs11.so"
+                    ]
+                  },
+                  "cert_id": {
+                    "type": "string",
+                    "description": "PKCS11 certificate identifier",
+                    "examples": ["pkcs11:object=device-cert"]
+                  },
+                  "certificate_path": {
+                    "type": "string",
+                    "description": "Alternative certificate file path (if cert_id not used)",
+                    "examples": ["/etc/peridio/device-cert.pem"]
+                  }
+                },
+                "required": ["key_id"],
+                "anyOf": [
+                  { "required": ["cert_id"] },
+                  { "required": ["certificate_path"] }
+                ],
+                "additionalProperties": false
+              }
+            },
+            {
+              "if": {
+                "properties": { "../key_pair_source": { "const": "uboot-env" } }
+              },
+              "then": {
+                "title": "U-Boot Environment Variables",
+                "properties": {
+                  "private_key": {
+                    "type": "string",
+                    "description": "U-Boot environment variable containing the private key",
+                    "examples": ["peridio_private_key", "device_key"]
+                  },
+                  "certificate": {
+                    "type": "string",
+                    "description": "U-Boot environment variable containing the certificate",
+                    "examples": ["peridio_certificate", "device_cert"]
+                  }
+                },
+                "required": ["private_key", "certificate"],
+                "additionalProperties": false
+              }
+            }
+          ]
+        }
+      },
+      "required": ["key_pair_source", "key_pair_config"],
+      "additionalProperties": false
+    },
+    "fwup": {
+      "type": "object",
+      "description": "Configuration for firmware update utility (fwup)",
+      "properties": {
+        "devpath": {
+          "type": "string",
+          "description": "Block device path for firmware updates",
+          "default": "/dev/mmcblk0",
+          "examples": ["/dev/mmcblk0", "/dev/sda", "/dev/nvme0n1"]
+        },
+        "public_keys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Base64 or PEM encoded public key"
+          },
+          "description": "List of public keys for firmware signature verification",
+          "default": [],
+          "uniqueItems": true
+        },
+        "env": {
+          "description": "Environment variables for fwup execution",
+          "default": [],
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": { "type": "string" },
+              "description": "Environment variables as key-value object",
+              "examples": [{ "FWUP_OPTION": "value", "CUSTOM_VAR": "test" }]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "description": "Environment variables as array of [key, value] pairs",
+              "examples": [
+                [
+                  ["FWUP_OPTION", "value"],
+                  ["CUSTOM_VAR", "test"]
+                ]
+              ]
+            }
+          ]
+        },
+        "extra_args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Additional command-line arguments for fwup",
+          "default": [],
+          "examples": [["--verbose"], ["--no-eject", "--enable-trim"]]
+        }
+      },
+      "additionalProperties": false
+    },
+    "targets": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "List of supported target platforms for binary filtering",
+      "default": ["portable"],
+      "uniqueItems": true,
+      "examples": [["portable"], ["rpi4", "generic_x86_64"], ["custom_board"]]
+    },
+    "trusted_signing_keys": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "Base64 or PEM encoded public key"
+      },
+      "description": "List of trusted signing keys for binary verification",
+      "default": [],
+      "uniqueItems": true
+    },
+    "trusted_signing_key_dir": {
+      "type": "string",
+      "description": "Directory containing trusted signing key files",
+      "examples": ["/etc/peridio/trusted-keys", "/opt/keys"]
+    },
+    "trusted_signing_key_threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Minimum number of trusted signatures required for verification",
+      "default": 1,
+      "examples": [1, 2, 3]
+    },
+    "socket_enabled?": {
+      "type": "boolean",
+      "description": "Enable WebSocket connection to Peridio cloud",
+      "default": true
+    },
+    "remote_shell": {
+      "type": "boolean",
+      "description": "Enable remote shell access via console channel",
+      "default": false
+    },
+    "remote_iex": {
+      "type": "boolean",
+      "description": "Enable remote IEx (Interactive Elixir) access via console channel",
+      "default": false
+    },
+    "update_poll_enabled": {
+      "type": "boolean",
+      "description": "Enable periodic polling for updates",
+      "default": false
+    },
+    "release_poll_enabled": {
+      "type": "boolean",
+      "description": "Legacy alias for update_poll_enabled",
+      "default": false,
+      "deprecated": true
+    },
+    "update_poll_interval": {
+      "type": "integer",
+      "minimum": 1000,
+      "description": "Interval in milliseconds between update polls",
+      "default": 300000,
+      "examples": [30000, 300000, 3600000]
+    },
+    "release_poll_interval": {
+      "type": "integer",
+      "minimum": 1000,
+      "description": "Legacy alias for update_poll_interval",
+      "default": 300000,
+      "deprecated": true
+    },
+    "update_resume_max_boot_count": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Maximum number of boot attempts before aborting resumed update",
+      "default": 10,
+      "examples": [5, 10, 20]
+    },
+    "reboot_delay": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Delay in milliseconds before rebooting after update",
+      "default": 5000,
+      "examples": [0, 5000, 30000]
+    },
+    "reboot_cmd": {
+      "type": "string",
+      "description": "Command to execute for system reboot",
+      "default": "reboot",
+      "examples": ["reboot", "systemctl reboot", "/sbin/reboot"]
+    },
+    "reboot_opts": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Additional options for reboot command",
+      "default": [],
+      "examples": [[], ["-f"], ["--force", "--no-wall"]]
+    },
+    "reboot_sync_cmd": {
+      "type": "string",
+      "description": "Command to execute before reboot to sync filesystems",
+      "default": "sync",
+      "examples": ["sync", "/bin/sync"]
+    },
+    "reboot_sync_opts": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Additional options for sync command",
+      "default": [],
+      "examples": [[], ["-f"]]
+    },
+    "network_monitor": {
+      "type": "object",
+      "description": "Network interface monitoring and priority configuration",
+      "properties": {
+        "interface_priority": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Interface name",
+                "examples": ["eth0", "wlan0", "ppp0"]
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "disconnect_on_higher_priority": {
+                      "type": "boolean",
+                      "description": "Disconnect from this interface when higher priority becomes available",
+                      "default": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "Interface configuration object"
+              }
+            ]
+          },
+          "description": "Ordered list of network interfaces by priority (first = highest priority)",
+          "uniqueItems": true,
+          "examples": [
+            ["eth0", "wlan0"],
+            [
+              { "eth0": {} },
+              { "wlan0": { "disconnect_on_higher_priority": true } }
+            ]
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "default": {}
+    },
+    "remote_access_tunnels": {
+      "type": "object",
+      "description": "Configuration for remote access tunnels using WireGuard VPN",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable remote access tunnel functionality",
+          "default": false
+        },
+        "data_dir": {
+          "type": "string",
+          "description": "Directory for tunnel configuration data",
+          "examples": ["/var/lib/peridiod/tunnels", "/tmp/tunnels"]
+        },
+        "routing_table": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Routing table ID for tunnel routes",
+          "default": 555,
+          "examples": [100, 555, 1000]
+        },
+        "port_range": {
+          "type": "string",
+          "pattern": "^[0-9]+-[0-9]+$",
+          "description": "Port range for tunnel allocation (format: 'start-end')",
+          "examples": ["51820-51920", "50000-50100"]
+        },
+        "ipv4_cidrs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$",
+            "description": "IPv4 CIDR block"
+          },
+          "description": "List of IPv4 CIDR blocks for tunnel IP allocation",
+          "uniqueItems": true,
+          "examples": [["10.0.0.0/24", "192.168.100.0/24"], ["172.16.0.0/16"]]
+        },
+        "service_ports": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "description": "List of local ports available for tunneling",
+          "default": [],
+          "uniqueItems": true,
+          "examples": [
+            [22, 80, 443],
+            [8080, 9090]
+          ]
+        },
+        "persistent_keepalive": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "WireGuard persistent keepalive interval in seconds (0 = disabled)",
+          "default": 25,
+          "examples": [0, 25, 60]
+        },
+        "hooks": {
+          "type": "object",
+          "description": "Scripts to execute during tunnel lifecycle",
+          "properties": {
+            "pre_up": {
+              "type": "string",
+              "description": "Script to execute before bringing tunnel up",
+              "examples": [
+                "/etc/peridiod/pre-up.sh",
+                "/opt/scripts/tunnel-pre-up.sh"
+              ]
+            },
+            "post_up": {
+              "type": "string",
+              "description": "Script to execute after bringing tunnel up",
+              "examples": [
+                "/etc/peridiod/post-up.sh",
+                "/opt/scripts/tunnel-post-up.sh"
+              ]
+            },
+            "pre_down": {
+              "type": "string",
+              "description": "Script to execute before bringing tunnel down",
+              "examples": [
+                "/etc/peridiod/pre-down.sh",
+                "/opt/scripts/tunnel-pre-down.sh"
+              ]
+            },
+            "post_down": {
+              "type": "string",
+              "description": "Script to execute after bringing tunnel down",
+              "examples": [
+                "/etc/peridiod/post-down.sh",
+                "/opt/scripts/tunnel-post-down.sh"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "file_path": {
+      "type": "string",
+      "pattern": "^(/[^/\\0]+)*/?$",
+      "description": "Valid Unix file path"
+    },
+    "port_number": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "description": "Valid TCP/UDP port number"
+    },
+    "ipv4_cidr": {
+      "type": "string",
+      "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$",
+      "description": "IPv4 address in CIDR notation"
+    }
+  }
+}
